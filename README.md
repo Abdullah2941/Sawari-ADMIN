@@ -26,4 +26,4 @@ Keep this site on its own private address and always use HTTPS.
 - `tools/mock-api.js`: fake backend for trying the site without a database
 
 ## Honest limits
-Tested in a real browser against the mock API only, not against the live backend. Fonts and the map (Leaflet) load from the internet. Notifications and booking updates use periodic HTTP polling. The token is kept in the browser, so use HTTPS in production.
+Tested in a real browser against the mock API only, not against the live backend. Fonts, the map (Leaflet) and Socket.io load from the internet. The token is kept in the browser, so use HTTPS in production.

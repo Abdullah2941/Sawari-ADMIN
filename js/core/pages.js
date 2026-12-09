@@ -82,7 +82,6 @@ export async function bookingPage({ id }) {
     const seen = new Set(msgs.map(m => m.id));
     window.__seen = seen;
     let watch = null, marker = null, map = null;
-    let active = true, polling = false;
     const put = (lat, lng) => {
       if (!map) return;
       if (!marker) marker = window.L.marker([lat, lng]).addTo(map); else marker.setLatLng([lat, lng]);
@@ -95,55 +94,17 @@ export async function bookingPage({ id }) {
         try { const l = await api(`/bookings/${b.id}/location`); if (l) put(l.lat, l.lng); } catch (e) { /* none yet */ }
       } else $('#map').textContent = 'Map library did not load (check your internet).';
     }
-    const poll = async () => {
-      if (!active || polling) return;
-      polling = true;
-      try {
-        const [latestBooking, latestMessages] = await Promise.all([
-          api(`/bookings/${b.id}`),
-          api(`/bookings/${b.id}/messages`)
-        ]);
-        if (!active) return;
-        if (latestBooking.status !== b.status) { refresh(); return; }
-        latestMessages.forEach(m => {
-          if (seen.has(m.id)) return;
-          seen.add(m.id);
-          const nm = $('#nomsg'); if (nm) nm.remove();
-          const chat = $('#chatbox');
-          if (chat) { chat.insertAdjacentHTML('beforeend', msgHtml(m, me)); chat.scrollTop = chat.scrollHeight; }
-        });
-        if (showMap) {
-          try {
-            const latestLocation = await api(`/bookings/${b.id}/location`);
-            if (active && latestLocation) put(latestLocation.lat, latestLocation.lng);
-          } catch (e) {
-            console.warn('Could not refresh trip location:', e);
-          }
-        }
-      } catch (e) {
-        console.warn('Could not refresh booking updates:', e);
-      } finally {
-        polling = false;
-      }
-    };
-    const pollTimer = setInterval(poll, 120000);
     act('shareLoc', () => {
       if (watch) { navigator.geolocation.clearWatch(watch); watch = null; $('#shareBtn').textContent = 'Share my location'; $('#locState').textContent = ''; return; }
       if (!navigator.geolocation) throw new Error('Location is not supported on this device');
       watch = navigator.geolocation.watchPosition(p => {
         const pt = { bookingId: b.id, lat: p.coords.latitude, lng: p.coords.longitude };
-        api(`/bookings/${b.id}/location`, { method: 'POST', body: pt }).catch(e => toast(e.message, 'err'));
+        api(`/bookings/${b.id}/location`, { method: 'POST', body: pt }).catch(() => {});
         $('#locState').textContent = 'Sharing live location'; put(pt.lat, pt.lng);
       }, () => toast('Location permission denied', 'err'), { enableHighAccuracy: true });
       $('#shareBtn').textContent = 'Stop sharing';
     });
-    return () => {
-      active = false;
-      clearInterval(pollTimer);
-      if (window.__seen === seen) delete window.__seen;
-      if (watch) navigator.geolocation.clearWatch(watch);
-      if (map) map.remove();
-    };
+    return () => { if (watch) navigator.geolocation.clearWatch(watch); if (map) map.remove(); };
   };
   return { title: 'Trip #' + b.id, html, after };
 }

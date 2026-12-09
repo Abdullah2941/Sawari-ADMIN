@@ -1,30 +1,11 @@
-// App shell: hash router, sidebar layout and notification badge.
+// App shell: hash router, sidebar layout and notification bell.
 import { $, esc, icon, session, clearSession, api, act, hydrateImages, BRAND } from './lib.js';
 
-let CFG = null, cleanup = null, notificationTimer = null, unread = 0, current = { path: '', query: {} };
+let CFG = null, cleanup = null, unread = 0, current = { path: '', query: {} };
 
 const compile = list => list.map(([p, fn]) => [new RegExp('^' + p + '$'), fn]);
 
 export const refresh = () => navigate(true);
-function startNotificationPolling() {
-  if (notificationTimer || !session.token) return;
-  const update = async () => {
-    if (!session.token) {
-      clearInterval(notificationTimer);
-      notificationTimer = null;
-      return;
-    }
-    try {
-      const d = await api('/notifications?unread=true');
-      unread = d.unread;
-      paintBadge();
-    } catch (e) {
-      console.warn('Could not refresh notification count:', e);
-    }
-  };
-  update();
-  notificationTimer = setInterval(update, 120000);
-}
 function paintBadge() {
   document.querySelectorAll('[data-badge]').forEach(b => { b.textContent = unread; b.style.display = unread ? '' : 'none'; });
 }
@@ -52,7 +33,7 @@ async function navigate(keepScroll) {
   const hit = compile(table).map(([re, fn]) => [re.exec(path), fn]).find(([m]) => m);
   if (!hit) { location.hash = authed ? '#' + CFG.home : '#' + CFG.loginPath; return; }
   const [m, fn] = hit;
-  if (authed) startNotificationPolling();
+  if (authed) api('/notifications?unread=true').then(d => { unread = d.unread; paintBadge(); }).catch(() => {});
   const app = $('#app');
   if (!keepScroll) app.innerHTML = authed ? shell('<div class="empty">Loading...</div>') : '<div class="empty">Loading...</div>';
   try {
@@ -69,7 +50,6 @@ async function navigate(keepScroll) {
 }
 
 export function logout() {
-  if (notificationTimer) { clearInterval(notificationTimer); notificationTimer = null; }
   clearSession(); unread = 0;
   location.hash = '#' + CFG.loginPath;
 }
