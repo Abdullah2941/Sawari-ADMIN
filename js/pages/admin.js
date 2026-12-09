@@ -22,12 +22,18 @@ const UT = { pending: ['Waiting approval', '?status=pending'], owner: ['Owners',
 export async function users() {
   const list = await api('/admin/users' + UT[uTab][1]);
   const rows = list.map(u => `<tr><td><b>${esc(u.full_name)}</b><br><span class="mut small">${esc(u.role)} &middot; joined ${fdate(u.created_at)}</span></td><td>${esc(u.email)}<br><span class="small mut">${esc(u.phone || '')}</span></td><td>${esc(u.cnic || '-')}${u.father_name ? `<br><span class="small mut">s/o ${esc(u.father_name)}</span>` : ''}</td><td>${pill(u.status)}${u.chat_strikes ? ` <span class="chip" style="background:rgba(192,57,43,.14);color:var(--bad)">${u.chat_strikes} chat strikes</span>` : ''}</td>
-    <td class="nowrap">${u.cnic_image ? `<button class="btn sm" data-act="docs" data-id="${u.id}" data-c="${esc(u.cnic_image)}" data-l="${esc(u.license_image || '')}" data-n="${esc(u.full_name)}">Documents</button> ` : ''}${u.status !== 'active' ? `<button class="btn sm p" data-act="ustatus" data-id="${u.id}" data-s="active">Approve</button> ` : ''}${u.status !== 'blocked' ? `<button class="btn sm d" data-act="ustatus" data-id="${u.id}" data-s="blocked">Block</button>` : ''}${u.chat_strikes ? ` <button class="btn sm" data-act="resetStrikes" data-id="${u.id}">Reset strikes</button>` : ''}</td></tr>`);
+    <td class="nowrap">${u.cnic_image ? `<button class="btn sm" data-act="docs" data-id="${u.id}" data-c="${esc(u.cnic_image)}" data-l="${esc(u.license_image || '')}" data-n="${esc(u.full_name)}">Documents</button> ` : ''}${u.status !== 'active' ? `<button class="btn sm p" data-act="ustatus" data-id="${u.id}" data-s="active">Approve</button> ` : ''}${u.status !== 'blocked' ? `<button class="btn sm d" data-act="ustatus" data-id="${u.id}" data-s="blocked">Block</button>` : ''}${u.chat_strikes ? ` <button class="btn sm" data-act="resetStrikes" data-id="${u.id}">Reset strikes</button>` : ''} <button class="btn sm d" data-act="deleteUser" data-id="${u.id}" data-n="${esc(u.full_name)}">Delete</button></td></tr>`);
   return { title: 'Users', html: `${head('Users')}<div class="tabs">${Object.entries(UT).map(([k, [l]]) => `<button class="${uTab === k ? 'on' : ''}" data-act="utab" data-k="${k}">${l}</button>`).join('')}</div><div class="card">${table(['Name', 'Contact', 'CNIC', 'Status', ''], rows)}</div>` };
 }
 act('utab', d => { uTab = d.k; refresh(); });
 act('ustatus', async d => { await api(`/admin/users/${d.id}/status`, { method: 'PATCH', body: { status: d.s } }); toast('Updated'); refresh(); });
 act('resetStrikes', async d => { await api(`/admin/users/${d.id}/reset-chat-strikes`, { method: 'POST' }); toast('Strikes reset'); refresh(); });
+act('deleteUser', async d => {
+  if (!confirm('Permanently delete ' + d.n + '? Their vehicles, drivers and notifications will also be removed. This cannot be undone.')) return;
+  await api('/admin/users/' + d.id, { method: 'DELETE' });
+  toast('User deleted');
+  refresh();
+});
 act('docs', d => openModal(`<h3>Documents: ${esc(d.n)}</h3><p class="mut small">Private. Only admins can see these.</p><label>CNIC</label>${fileImg('private', d.c, '', 'CNIC')}${d.l ? `<label>Driving license</label>${fileImg('private', d.l, '', 'License')}` : ''}<p style="margin-top:14px"><button class="btn" data-act="close">Close</button></p>`));
 
 // ---------------- Vehicle verification ----------------

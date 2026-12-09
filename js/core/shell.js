@@ -1,25 +1,29 @@
-// App shell: hash router, sidebar layout, notification bell and the live Socket.io connection.
-import { $, esc, icon, session, clearSession, api, act, toast, hydrateImages, BRAND, API_URL } from './lib.js';
+// App shell: hash router, sidebar layout and notification badge.
+import { $, esc, icon, session, clearSession, api, act, hydrateImages, BRAND } from './lib.js';
 
-let CFG = null, cleanup = null, socket = null, unread = 0, current = { path: '', query: {} };
-const subs = [];
+let CFG = null, cleanup = null, notificationTimer = null, unread = 0, current = { path: '', query: {} };
 
 const compile = list => list.map(([p, fn]) => [new RegExp('^' + p + '$'), fn]);
 
 export const refresh = () => navigate(true);
-export const getSocket = () => socket;
-// Pages subscribe to live events; the router removes the subscription when the page changes.
-export function onLive(event, fn) {
-  if (!socket) return () => {};
-  socket.on(event, fn);
-  return () => socket.off(event, fn);
-}
-
-function connectSocket() {
-  if (socket || !window.io || !session.token) return;
-  socket = window.io(API_URL || undefined, { auth: { token: session.token } });
-  socket.on('notification', n => { unread += 1; paintBadge(); toast(n.title); });
-  api('/notifications?unread=true').then(d => { unread = d.unread; paintBadge(); }).catch(() => {});
+function startNotificationPolling() {
+  if (notificationTimer || !session.token) return;
+  const update = async () => {
+    if (!session.token) {
+      clearInterval(notificationTimer);
+      notificationTimer = null;
+      return;
+    }
+    try {
+      const d = await api('/notifications?unread=true');
+      unread = d.unread;
+      paintBadge();
+    } catch (e) {
+      console.warn('Could not refresh notification count:', e);
+    }
+  };
+  update();
+  notificationTimer = setInterval(update, 120000);
 }
 function paintBadge() {
   document.querySelectorAll('[data-badge]').forEach(b => { b.textContent = unread; b.style.display = unread ? '' : 'none'; });
@@ -48,7 +52,7 @@ async function navigate(keepScroll) {
   const hit = compile(table).map(([re, fn]) => [re.exec(path), fn]).find(([m]) => m);
   if (!hit) { location.hash = authed ? '#' + CFG.home : '#' + CFG.loginPath; return; }
   const [m, fn] = hit;
-  if (authed) connectSocket();
+  if (authed) startNotificationPolling();
   const app = $('#app');
   if (!keepScroll) app.innerHTML = authed ? shell('<div class="empty">Loading...</div>') : '<div class="empty">Loading...</div>';
   try {
@@ -65,7 +69,7 @@ async function navigate(keepScroll) {
 }
 
 export function logout() {
-  if (socket) { socket.disconnect(); socket = null; }
+  if (notificationTimer) { clearInterval(notificationTimer); notificationTimer = null; }
   clearSession(); unread = 0;
   location.hash = '#' + CFG.loginPath;
 }

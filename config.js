@@ -1,6 +1,6 @@
-// Change API_URL when you deploy. Keep this site on its own address (for example admin.yourdomain.pk).
+// Live production config — connected to Vercel backend
 window.APP_CONFIG = {
-  API_URL: 'http://localhost:4000',
-  BRAND: 'Qafila',
+  API_URL: 'https://sawari-backend-d3au.vercel.app',
+  BRAND: 'Sawari',
   ROLE: 'admin'
 };

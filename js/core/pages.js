@@ -1,6 +1,6 @@
 // Pages used by more than one app: the booking page (offers, chat, live map), notifications, profile.
 import { $, $$, esc, money, fdate, fdt, pill, empty, api, act, toast, session, openModal, closeModal, fd2obj, fileImg, field, TYPES } from './lib.js';
-import { refresh, onLive, getSocket } from './shell.js';
+import { refresh } from './shell.js';
 
 const STEPS = [['requested', 'Requested'], ['quoted', 'Price talk'], ['booked', 'Booked'], ['in_progress', 'On trip'], ['completed', 'Done']];
 const rank = s => ({ requested: 0, quoted: 1, countered: 1, booked: 2, in_progress: 3, completed: 4 }[s]);
@@ -80,12 +80,9 @@ export async function bookingPage({ id }) {
   const after = async () => {
     const box = $('#chatbox'); if (box) box.scrollTop = box.scrollHeight;
     const seen = new Set(msgs.map(m => m.id));
-    const offs = [onLive('message', m => { if (m.bookingId !== b.id || seen.has(m.id)) return; seen.add(m.id); const nm = $('#nomsg'); if (nm) nm.remove(); box.insertAdjacentHTML('beforeend', msgHtml(m, me)); box.scrollTop = box.scrollHeight; }),
-      onLive('booking-update', u => { if (u.bookingId === b.id) refresh(); })];
-    const sock = getSocket();
-    if (sock) { sock.emit('join-booking', b.id); if (showMap) sock.emit('join-trip', b.id); }
     window.__seen = seen;
     let watch = null, marker = null, map = null;
+    let active = true, polling = false;
     const put = (lat, lng) => {
       if (!map) return;
       if (!marker) marker = window.L.marker([lat, lng]).addTo(map); else marker.setLatLng([lat, lng]);
@@ -97,19 +94,56 @@ export async function bookingPage({ id }) {
         window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(map);
         try { const l = await api(`/bookings/${b.id}/location`); if (l) put(l.lat, l.lng); } catch (e) { /* none yet */ }
       } else $('#map').textContent = 'Map library did not load (check your internet).';
-      offs.push(onLive('location', p => { if (p.bookingId === b.id) put(p.lat, p.lng); }));
     }
+    const poll = async () => {
+      if (!active || polling) return;
+      polling = true;
+      try {
+        const [latestBooking, latestMessages] = await Promise.all([
+          api(`/bookings/${b.id}`),
+          api(`/bookings/${b.id}/messages`)
+        ]);
+        if (!active) return;
+        if (latestBooking.status !== b.status) { refresh(); return; }
+        latestMessages.forEach(m => {
+          if (seen.has(m.id)) return;
+          seen.add(m.id);
+          const nm = $('#nomsg'); if (nm) nm.remove();
+          const chat = $('#chatbox');
+          if (chat) { chat.insertAdjacentHTML('beforeend', msgHtml(m, me)); chat.scrollTop = chat.scrollHeight; }
+        });
+        if (showMap) {
+          try {
+            const latestLocation = await api(`/bookings/${b.id}/location`);
+            if (active && latestLocation) put(latestLocation.lat, latestLocation.lng);
+          } catch (e) {
+            console.warn('Could not refresh trip location:', e);
+          }
+        }
+      } catch (e) {
+        console.warn('Could not refresh booking updates:', e);
+      } finally {
+        polling = false;
+      }
+    };
+    const pollTimer = setInterval(poll, 120000);
     act('shareLoc', () => {
       if (watch) { navigator.geolocation.clearWatch(watch); watch = null; $('#shareBtn').textContent = 'Share my location'; $('#locState').textContent = ''; return; }
       if (!navigator.geolocation) throw new Error('Location is not supported on this device');
       watch = navigator.geolocation.watchPosition(p => {
         const pt = { bookingId: b.id, lat: p.coords.latitude, lng: p.coords.longitude };
-        sock ? sock.emit('location', pt) : api(`/bookings/${b.id}/location`, { method: 'POST', body: pt }).catch(() => {});
+        api(`/bookings/${b.id}/location`, { method: 'POST', body: pt }).catch(e => toast(e.message, 'err'));
         $('#locState').textContent = 'Sharing live location'; put(pt.lat, pt.lng);
       }, () => toast('Location permission denied', 'err'), { enableHighAccuracy: true });
       $('#shareBtn').textContent = 'Stop sharing';
     });
-    return () => { offs.forEach(f => f()); if (watch) navigator.geolocation.clearWatch(watch); if (map) map.remove(); };
+    return () => {
+      active = false;
+      clearInterval(pollTimer);
+      if (window.__seen === seen) delete window.__seen;
+      if (watch) navigator.geolocation.clearWatch(watch);
+      if (map) map.remove();
+    };
   };
   return { title: 'Trip #' + b.id, html, after };
 }
@@ -133,7 +167,7 @@ act('sendMsg', async (fd, f, d) => {
   if (window.__seen && !window.__seen.has(m.id)) { window.__seen.add(m.id); const nm = $('#nomsg'); if (nm) nm.remove(); const box = $('#chatbox'); box.insertAdjacentHTML('beforeend', msgHtml(m, session.user.id)); box.scrollTop = box.scrollHeight; }
 });
 act('complaint', d => openModal(`<h3>Report a problem</h3><form data-form="complaintForm" data-id="${d.id}"><label>What happened?</label><select name="category"><option value="no_show">No show</option><option value="overcharge">Overcharge</option><option value="vehicle_condition">Vehicle condition</option><option value="behaviour">Behaviour</option><option value="safety">Safety</option><option value="other">Other</option></select><label>Details</label><textarea name="description" rows="4" minlength="10" maxlength="1500" required></textarea><p class="err"></p><div class="flex"><button class="btn p" type="submit">Send to admin</button><button class="btn" type="button" data-act="close">Cancel</button></div></form>`));
-act('complaintForm', async (fd, f, d) => { await api('/complaints', { method: 'POST', body: { ...fd2obj(fd), booking_id: Number(d.id) } }); closeModal(); toast('Complaint sent. Admin will review it.'); });
+act('complaintForm', async (fd, f, d) => { await api('/complaints', { method: 'POST', body: { ...fd2obj(fd), booking_id: d.id } }); closeModal(); toast('Complaint sent. Admin will review it.'); });
 
 // ---------------- Notifications ----------------
 export async function notificationsPage() {
